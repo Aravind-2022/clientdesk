@@ -1,11 +1,13 @@
-import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 
-// https://vite.dev/config/
 export default defineConfig({
-  devtools: {
-    // Remove this `apply` property to enable devtools for build as well
-    apply: 'serve',
+  plugins: [react(), tailwindcss()],
+  server: {
+    proxy: {
+      // Same-origin in dev, as it will be on Netlify. Port: check launchSettings.json in Phase 5.
+      '/api': { target: 'https://localhost:7000', changeOrigin: true, secure: false },
+    },
   },
-  plugins: [react()],
 })
