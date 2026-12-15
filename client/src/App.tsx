@@ -3,6 +3,7 @@ import AppLayout from './layouts/AppLayout'
 import Dashboard from './pages/Dashboard'
 import NotFound from './pages/NotFound'
 import Placeholder from './pages/Placeholder'
+import Projects from './pages/Projects'
 
 export default function App() {
   return (
@@ -13,6 +14,7 @@ export default function App() {
           <Route path="projects" element={<Placeholder title="Projects" />} />
           <Route path="quotes" element={<Placeholder title="Quotes" />} />
           <Route path="invoices" element={<Placeholder title="Invoices" />} />
+          <Route path="projects" element={<Projects />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
