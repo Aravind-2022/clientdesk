@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Search } from 'lucide-react'
 import Pagination from '../components/Pagination'
 import StatusBadge from '../components/StatusBadge'
 import { mockProjects } from '../data/mockProjects'
-import type { ProjectStatus } from '../types/projects'
+import { ArrowDown, ArrowUp, Plus, Search } from 'lucide-react'
+import ProjectFormDialog from '../components/ProjectFormDialog'
+import type { ProjectForm } from '../lib/validateProject'
+import { useToast } from '../components/toast/useToast'
+import type { Project, ProjectStatus } from '../types/projects'
 
 type SortKey = 'name' | 'client' | 'budget' | 'dueDate'
 type SortDir = 'asc' | 'desc'
@@ -32,10 +35,13 @@ export default function Projects() {
   const [sortKey, setSortKey] = useState<SortKey>('dueDate')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
   const [page, setPage] = useState(1)
+  const { notify } = useToast()
+  const [projects, setProjects] = useState<Project[]>(mockProjects)
+  const [creating, setCreating] = useState(false)
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const filtered = mockProjects.filter(
+    const filtered = projects.filter(
       (p) =>
         (status === 'All' || p.status === status) &&
         (q === '' || p.name.toLowerCase().includes(q) || p.client.toLowerCase().includes(q)),
@@ -48,12 +54,30 @@ export default function Projects() {
         typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv))
       return cmp * dir
     })
-  }, [search, status, sortKey, sortDir])
+  }, [projects, search, status, sortKey, sortDir])
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
   const start = (safePage - 1) * PAGE_SIZE
   const pageRows = rows.slice(start, start + PAGE_SIZE)
+
+  function handleCreate(form: ProjectForm) {
+  const name = form.name.trim()
+  setProjects((prev) => [
+    {
+      id: Math.max(0, ...prev.map((p) => p.id)) + 1,
+      name,
+      client: form.client,
+      status: form.status,
+      budget: Number(form.budget),
+      dueDate: form.dueDate,
+    },
+    ...prev,
+  ])
+  setCreating(false)
+  setPage(1)
+  notify(`Project "${name}" created.`)
+}
 
   function toggleSort(key: SortKey) {
     if (key === sortKey) {
@@ -67,7 +91,16 @@ export default function Projects() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold">Projects</h1>
+      <div className="flex items-center justify-between">
+  <h1 className="text-2xl font-semibold">Projects</h1>
+  <button
+    type="button"
+    onClick={() => setCreating(true)}
+    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+  >
+    <Plus size={16} /> New project
+  </button>
+</div>
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
@@ -155,6 +188,7 @@ export default function Projects() {
           {rows.length === 0 ? '0 results' : `Showing ${start + 1}–${start + pageRows.length} of ${rows.length}`}
         </p>
         <Pagination page={safePage} totalPages={totalPages} onChange={setPage} />
+        {creating && <ProjectFormDialog onCancel={() => setCreating(false)} onSubmit={handleCreate} />}
       </div>
     </div>
   )

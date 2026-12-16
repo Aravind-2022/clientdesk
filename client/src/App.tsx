@@ -4,20 +4,22 @@ import Dashboard from './pages/Dashboard'
 import NotFound from './pages/NotFound'
 import Placeholder from './pages/Placeholder'
 import Projects from './pages/Projects'
+import ToastProvider from './components/toast/ToastProvider'
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<AppLayout />}>
-          <Route index element={<Dashboard />} />
-          <Route path="projects" element={<Placeholder title="Projects" />} />
-          <Route path="quotes" element={<Placeholder title="Quotes" />} />
-          <Route path="invoices" element={<Placeholder title="Invoices" />} />
-          <Route path="projects" element={<Projects />} />
-          <Route path="*" element={<NotFound />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <ToastProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route index element={<Dashboard />} />
+            <Route path="quotes" element={<Placeholder title="Quotes" />} />
+            <Route path="invoices" element={<Placeholder title="Invoices" />} />
+            <Route path="projects" element={<Projects />} />
+            <Route path="*" element={<NotFound />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </ToastProvider>
   )
 }
