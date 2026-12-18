@@ -1,19 +1,21 @@
-import { useMemo, useState } from 'react'
-import Pagination from '../components/Pagination'
-import StatusBadge from '../components/StatusBadge'
-import { mockProjects } from '../data/mockProjects'
+import { useEffect, useMemo, useState } from 'react'
+import axios from 'axios'
 import { ArrowDown, ArrowUp, Plus, Search } from 'lucide-react'
-import ProjectFormDialog from '../components/ProjectFormDialog'
-import type { ProjectForm } from '../lib/validateProject'
-import { useToast } from '../components/toast/useToast'
-import type { Project, ProjectStatus } from '../types/projects'
 
-type SortKey = 'name' | 'client' | 'budget' | 'dueDate'
-type SortDir = 'asc' | 'desc'
+import { createProject, listClients, listProjects, type ProjectListParams } from '../api/projects'
+import Pagination from '../components/Pagination'
+import ProjectFormDialog from '../components/ProjectFormDialog'
+import StatusBadge from '../components/StatusBadge'
+import { useToast } from '../components/toast/useToast'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import type { ProjectForm } from '../lib/validateProject'
+import { errorMessage } from '../api/error'
+import { PROJECT_STATUSES, STATUS_LABELS, type Client, type PagedResult, type Project, type ProjectStatus, type SortDir, type SortKey } from '../types/projects'
+
 type StatusFilter = 'All' | ProjectStatus
+type LoadState = { key: string; data?: PagedResult<Project>; error?: string }
 
 const PAGE_SIZE = 8
-const STATUSES: StatusFilter[] = ['All', 'Planning', 'Active', 'On hold', 'Completed']
 const columns: { key: SortKey; label: string }[] = [
   { key: 'name', label: 'Project' },
   { key: 'client', label: 'Client' },
@@ -21,63 +23,75 @@ const columns: { key: SortKey; label: string }[] = [
   { key: 'dueDate', label: 'Due date' },
 ]
 
-const money = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 0,
-})
+const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 export default function Projects() {
+  const { notify } = useToast()
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search.trim())
   const [status, setStatus] = useState<StatusFilter>('All')
   const [sortKey, setSortKey] = useState<SortKey>('dueDate')
   const [sortDir, setSortDir] = useState<SortDir>('asc')
   const [page, setPage] = useState(1)
-  const { notify } = useToast()
-  const [projects, setProjects] = useState<Project[]>(mockProjects)
+  const [refresh, setRefresh] = useState(0)
+  const [clients, setClients] = useState<Client[]>([])
   const [creating, setCreating] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [load, setLoad] = useState<LoadState | null>(null)
 
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const filtered = projects.filter(
-      (p) =>
-        (status === 'All' || p.status === status) &&
-        (q === '' || p.name.toLowerCase().includes(q) || p.client.toLowerCase().includes(q)),
-    )
-    const dir = sortDir === 'asc' ? 1 : -1
-    return [...filtered].sort((a, b) => {
-      const av = a[sortKey]
-      const bv = b[sortKey]
-      const cmp =
-        typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv))
-      return cmp * dir
-    })
-  }, [projects, search, status, sortKey, sortDir])
+  const params = useMemo<ProjectListParams>(
+    () => ({ search: debouncedSearch, status, sortBy: sortKey, sortDir, page, pageSize: PAGE_SIZE }),
+    [debouncedSearch, status, sortKey, sortDir, page],
+  )
+  const requestKey = JSON.stringify([params, refresh])
+  const loading = load?.key !== requestKey
+  const data = load?.data
+  const error = loading ? undefined : load?.error
 
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const start = (safePage - 1) * PAGE_SIZE
-  const pageRows = rows.slice(start, start + PAGE_SIZE)
+  useEffect(() => {
+    const controller = new AbortController()
+    const key = JSON.stringify([params, refresh])
+    listProjects(params, controller.signal)
+      .then((result) => setLoad({ key, data: result }))
+      .catch((err: unknown) => {
+        if (axios.isCancel(err)) return
+        setLoad((prev) => ({ key, data: prev?.data, error: errorMessage(err) }))
+      })
+    return () => controller.abort()
+  }, [params, refresh])
 
-  function handleCreate(form: ProjectForm) {
-  const name = form.name.trim()
-  setProjects((prev) => [
-    {
-      id: Math.max(0, ...prev.map((p) => p.id)) + 1,
-      name,
-      client: form.client,
-      status: form.status,
-      budget: Number(form.budget),
-      dueDate: form.dueDate,
-    },
-    ...prev,
-  ])
-  setCreating(false)
-  setPage(1)
-  notify(`Project "${name}" created.`)
-}
+  useEffect(() => {
+    const controller = new AbortController()
+    listClients(controller.signal)
+      .then(setClients)
+      .catch((err: unknown) => {
+        if (!axios.isCancel(err)) notify(errorMessage(err), 'error')
+      })
+    return () => controller.abort()
+  }, [notify])
+
+  async function handleCreate(form: ProjectForm) {
+    setSubmitting(true)
+    try {
+      const created = await createProject({
+        name: form.name.trim(),
+        clientId: form.client,
+        status: form.status,
+        budget: Number(form.budget),
+        dueDate: form.dueDate,
+      })
+      setCreating(false)
+      setPage(1)
+      setRefresh((n) => n + 1)
+      notify(`Project "${created.name}" created.`)
+    } catch (err) {
+      notify(errorMessage(err), 'error')
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   function toggleSort(key: SortKey) {
     if (key === sortKey) {
@@ -89,18 +103,23 @@ export default function Projects() {
     setPage(1)
   }
 
+  const items = data?.items ?? []
+  const total = data?.totalCount ?? 0
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  const start = (page - 1) * PAGE_SIZE
+
   return (
     <div>
       <div className="flex items-center justify-between">
-  <h1 className="text-2xl font-semibold">Projects</h1>
-  <button
-    type="button"
-    onClick={() => setCreating(true)}
-    className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-  >
-    <Plus size={16} /> New project
-  </button>
-</div>
+        <h1 className="text-2xl font-semibold">Projects</h1>
+        <button
+          type="button"
+          onClick={() => setCreating(true)}
+          className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+        >
+          <Plus size={16} /> New project
+        </button>
+      </div>
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
@@ -109,6 +128,7 @@ export default function Projects() {
             type="search"
             aria-label="Search projects"
             placeholder="Search by project or client"
+            maxLength={100}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value)
@@ -126,15 +146,21 @@ export default function Projects() {
           }}
           className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
         >
-          {STATUSES.map((s) => (
+          <option value="All">All statuses</option>
+          {PROJECT_STATUSES.map((s) => (
             <option key={s} value={s}>
-              {s === 'All' ? 'All statuses' : s}
+              {STATUS_LABELS[s]}
             </option>
           ))}
         </select>
       </div>
 
-      <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div
+        className={`mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm transition-opacity ${
+          loading && data ? 'opacity-60' : ''
+        }`}
+        aria-busy={loading}
+      >
         <table className="w-full text-sm">
           <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
             <tr>
@@ -161,10 +187,10 @@ export default function Projects() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {pageRows.map((p) => (
+            {items.map((p) => (
               <tr key={p.id} className="hover:bg-slate-50">
                 <td className="px-4 py-3 font-medium">{p.name}</td>
-                <td className="px-4 py-3">{p.client}</td>
+                <td className="px-4 py-3">{p.clientName}</td>
                 <td className="px-4 py-3">{money.format(p.budget)}</td>
                 <td className="whitespace-nowrap px-4 py-3">{formatDate(p.dueDate)}</td>
                 <td className="px-4 py-3">
@@ -172,7 +198,24 @@ export default function Projects() {
                 </td>
               </tr>
             ))}
-            {pageRows.length === 0 && (
+            {error && (
+              <tr>
+                <td colSpan={5} className="px-4 py-10 text-center text-red-600">
+                  {error}{' '}
+                  <button type="button" onClick={() => setRefresh((n) => n + 1)} className="underline">
+                    Retry
+                  </button>
+                </td>
+              </tr>
+            )}
+            {!error && loading && !data && (
+              <tr>
+                <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
+                  Loading…
+                </td>
+              </tr>
+            )}
+            {!error && !loading && items.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-4 py-10 text-center text-slate-500">
                   No projects match your filters.
@@ -185,11 +228,19 @@ export default function Projects() {
 
       <div className="mt-4 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <p className="text-sm text-slate-500">
-          {rows.length === 0 ? '0 results' : `Showing ${start + 1}–${start + pageRows.length} of ${rows.length}`}
+          {data && (total === 0 ? '0 results' : `Showing ${start + 1}–${start + items.length} of ${total}`)}
         </p>
-        <Pagination page={safePage} totalPages={totalPages} onChange={setPage} />
-        {creating && <ProjectFormDialog onCancel={() => setCreating(false)} onSubmit={handleCreate} />}
+        <Pagination page={page} totalPages={totalPages} onChange={setPage} />
       </div>
+
+      {creating && (
+        <ProjectFormDialog
+          clients={clients}
+          submitting={submitting}
+          onCancel={() => setCreating(false)}
+          onSubmit={handleCreate}
+        />
+      )}
     </div>
   )
 }

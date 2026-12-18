@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { validateProject, type ProjectErrors, type ProjectForm } from '../lib/validateProject'
-import type { ProjectStatus } from '../types/projects'
+import { PROJECT_STATUSES, STATUS_LABELS, type Client, type ProjectStatus } from '../types/projects'
 
-const STATUSES: ProjectStatus[] = ['Planning', 'Active', 'On hold', 'Completed']
-const clients = ['Acme Corp', 'Globex', 'Initech', 'Umbrella', 'Stark Labs', 'Wayne Tech']
 const empty: ProjectForm = { name: '', client: '', budget: '', dueDate: '', status: 'Planning' }
 
 const inputCls = (error?: string) =>
@@ -27,9 +25,9 @@ function Field({ id, label, error, children }: { id: string; label: string; erro
   )
 }
 
-type Props = { onSubmit: (values: ProjectForm) => void; onCancel: () => void }
+type Props = { clients: Client[]; submitting: boolean; onSubmit: (values: ProjectForm) => void; onCancel: () => void }
 
-export default function ProjectFormDialog({ onSubmit, onCancel }: Props) {
+export default function ProjectFormDialog({ clients, submitting, onSubmit, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [form, setForm] = useState<ProjectForm>(empty)
   const [errors, setErrors] = useState<ProjectErrors>({})
@@ -78,7 +76,7 @@ export default function ProjectFormDialog({ onSubmit, onCancel }: Props) {
             className={inputCls(errors.client)} {...a11y('client')}>
             <option value="">Select a client</option>
             {clients.map((c) => (
-              <option key={c} value={c}>{c}</option>
+              <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </select>
         </Field>
@@ -97,9 +95,7 @@ export default function ProjectFormDialog({ onSubmit, onCancel }: Props) {
         <Field id="status" label="Status">
           <select id="status" value={form.status} onChange={(e) => update('status', e.target.value as ProjectStatus)}
             className={inputCls()}>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
+            {PROJECT_STATUSES.map((s) => (<option key={s} value={s}>{STATUS_LABELS[s]}</option>))}
           </select>
         </Field>
 
@@ -108,8 +104,8 @@ export default function ProjectFormDialog({ onSubmit, onCancel }: Props) {
             className="rounded-lg border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50">
             Cancel
           </button>
-          <button type="submit" className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
-            Create project
+          <button disabled={submitting}  type="submit" className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">
+            {submitting ? 'Creating…' : 'Create project'}
           </button>
         </div>
       </form>
