@@ -24,5 +24,7 @@ public sealed class ProjectRequest : IValidatableObject
         // One day of tolerance so users in other time zones aren't rejected for picking "today".
         if (DueDate < DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1))
             yield return new("Due date cannot be in the past.", [nameof(DueDate)]);
+        if (decimal.Round(Budget, 2) != Budget)
+            yield return new("Budget can have at most 2 decimal places.", [nameof(Budget)]);
     }
 }
