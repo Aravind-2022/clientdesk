@@ -36,3 +36,26 @@ public sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         b.HasIndex(p => new { p.Status, p.DueDate });      // status filter plus sort
     }
 }
+
+public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<ApplicationUser>
+{
+    public void Configure(EntityTypeBuilder<ApplicationUser> b)
+    {
+        b.Property(u => u.FullName).HasMaxLength(120).IsRequired();
+        b.HasOne<Client>().WithMany().HasForeignKey(u => u.ClientId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(u => u.ClientId);
+    }
+}
+
+public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
+{
+    public void Configure(EntityTypeBuilder<RefreshToken> b)
+    {
+        b.ToTable("refresh_tokens");
+        b.HasKey(t => t.Id);
+        b.Property(t => t.TokenHash).HasMaxLength(64).IsRequired();
+        b.HasIndex(t => t.TokenHash).IsUnique();
+        b.HasIndex(t => t.FamilyId);
+        b.HasOne<ApplicationUser>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}

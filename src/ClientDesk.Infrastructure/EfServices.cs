@@ -14,7 +14,7 @@ internal sealed class EfClientService(AppDbContext db) : IClientService
             .ToListAsync(ct);
 }
 
-internal sealed class EfProjectService(AppDbContext db) : IProjectService
+internal sealed class EfProjectService(AppDbContext db, ICurrentUser user) : IProjectService
 {
     private static readonly Expression<Func<Project, ProjectDto>> ToDto = p =>
         new ProjectDto(p.Id, p.Name, p.ClientId, p.Client!.Name, p.Status, p.Budget, p.DueDate);
@@ -36,9 +36,15 @@ internal sealed class EfProjectService(AppDbContext db) : IProjectService
         await db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct)
         ?? throw new BadRequestException("Client does not exist.");
 
+    // Admins see everything; client users only their own company's projects.
+    private IQueryable<Project> Visible() =>
+    user.IsAdmin ? db.Projects.AsNoTracking()
+    : user.ClientId is { } clientId ? db.Projects.AsNoTracking().Where(p => p.ClientId == clientId)
+    : db.Projects.AsNoTracking().Where(_ => false);
+
     public async Task<PagedResult<ProjectDto>> ListAsync(ProjectQuery q, CancellationToken ct)
     {
-        IQueryable<Project> query = db.Projects.AsNoTracking();
+        IQueryable<Project> query = Visible();
 
         if (q.Status is { } status)
             query = query.Where(p => p.Status == status);
@@ -65,7 +71,8 @@ internal sealed class EfProjectService(AppDbContext db) : IProjectService
     }
 
     public async Task<ProjectDto> GetAsync(Guid id, CancellationToken ct) =>
-        await db.Projects.AsNoTracking().Where(p => p.Id == id).Select(ToDto).FirstOrDefaultAsync(ct)
+        //await db.Projects.AsNoTracking().Where(p => p.Id == id).Select(ToDto).FirstOrDefaultAsync(ct)
+        await Visible().Where(p => p.Id == id).Select(ToDto).FirstOrDefaultAsync(ct)
         ?? throw new NotFoundException("Project not found.");
 
     public async Task<ProjectDto> CreateAsync(ProjectRequest r, CancellationToken ct)

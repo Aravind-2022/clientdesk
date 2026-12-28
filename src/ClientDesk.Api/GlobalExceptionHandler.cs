@@ -13,8 +13,11 @@ public sealed class GlobalExceptionHandler(
         var (status, title) = exception switch
         {
             NotFoundException => (StatusCodes.Status404NotFound, "Resource not found"),
+            UnauthorizedException => (StatusCodes.Status401Unauthorized, "Authentication failed"),
+            ForbiddenException => (StatusCodes.Status403Forbidden, "Forbidden"),
             BadRequestException => (StatusCodes.Status400BadRequest, "Bad request"),
             _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred"),
+            
         };
 
         if (status == StatusCodes.Status500InternalServerError)
